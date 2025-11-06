@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>TeamProv Virtual Experience</title>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<!-- QRCode -->
+<script src="https://cdn.jsdelivr.net/npm/davidshimjs-qrcodejs@0.0.2/qrcode.min.js"></script>
+
+<!-- Fonts + basic styling -->
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    /* Sunset palette (accessible contrast decisions: main panels remain white with dark text for readability) */
+    --sunset-1: #ff7e5f; /* orange */
+    --sunset-2: #feb47b; /* light orange */
+    --sunset-3: #7b2cbf; /* deep purple */
+    --panel-bg: #ffffff;
+    --text-dark: #1f1f1f;
+    --muted: #6b6b6b;
+    --success: #0b9444;
+    --error: #c62828;
+  }
+
+  html,body { height:100%; margin:0; font-family:"Poppins",system-ui,Arial,sans-serif; background: linear-gradient(135deg,var(--sunset-1),var(--sunset-2)); -webkit-font-smoothing:antialiased; color:var(--text-dark); }
+  .container{ max-width:960px; margin:32px auto; background:var(--panel-bg); border-radius:16px; padding:28px; box-shadow:0 12px 40px rgba(0,0,0,0.12); }
+  h1,h2{ margin:0 0 12px 0; font-weight:700; }
+  p{ margin:0 0 12px 0; color:var(--muted); }
+  .hidden{ display:none; }
+  input,select,textarea{ font-family:inherit; font-size:15px; padding:10px 12px; border-radius:10px; border:1.5px solid #ddd; width:100%; max-width:680px; box-sizing:border-box; }
+  textarea{ min-height:110px; resize:vertical; }
+  .controls{ display:flex; gap:12px; flex-wrap:wrap; margin-top:12px; }
+  button{ border:0; padding:10px 14px; border-radius:10px; font-weight:600; cursor:pointer; }
+  .btn-primary{ background: linear-gradient(90deg,var(--sunset-3),var(--sunset-1)); color:white; box-shadow:0 6px 18px rgba(123,44,191,0.18); }
+  .btn-success{ background: linear-gradient(90deg,#06a77d,#38ef7d); color:white; }
+  .btn-muted{ background:#f3f3f3; color:var(--muted); }
+  .error{ background:#fff1f0; color:var(--error); padding:10px; border-radius:8px; margin:8px 0; }
+  .success{ background:#e8f7ee; color:var(--success); padding:10px; border-radius:8px; margin:8px 0; }
+  .player-card{ display:inline-block; width:150px; text-align:center; padding:10px; background:#fafafa; border-radius:10px; margin:8px; vertical-align:top; box-shadow:0 6px 12px rgba(0,0,0,0.04); }
+  .avatar{ font-size:36px; display:block; width:56px; height:56px; line-height:56px; border-radius:50%; margin:0 auto 8px; background:#fff; }
+  #qrcode{ display:inline-block; padding:12px; background:white; border-radius:12px; box-shadow:0 6px 20px rgba(0,0,0,0.06); }
+  .story-entry{ padding:12px; border-radius:8px; background:#fcfcfc; border-left:4px solid var(--sunset-3); margin:10px 0; text-align:left; }
+  .story-live{ color:#555; font-style:italic; margin-top:6px; }
+  .round-box{ padding:14px; border-radius:12px; background: linear-gradient(90deg,#fff7e6,#fff1e0); margin:14px 0; font-weight:600; }
+  .modal{ position:fixed; left:50%; top:20%; transform:translateX(-50%); background:var(--panel-bg); padding:20px 26px; border-radius:12px; box-shadow:0 14px 40px rgba(0,0,0,0.18); z-index:9999; min-width:260px; text-align:center; }
+  .timer{ font-weight:700; font-size:18px; color:var(--sunset-3); }
+  .copy-link{ width:100%; max-width:520px; padding:8px; border-radius:8px; border:1px dashed #ddd; cursor:pointer; }
+  .small-muted{ font-size:13px; color:var(--muted); }
+  .final-story{ white-space:pre-wrap; text-align:left; background:#fff; padding:16px; border-radius:8px; border:1px solid #eee; }
+  /* accessibility: focus outlines */
+  button:focus, input:focus, select:focus, textarea:focus { outline:3px solid rgba(123,44,191,0.12); outline-offset:2px; }
+  /* ensure high contrast for text on colored buttons */
+  .btn-primary, .btn-success { box-shadow:none; }
+</style>
+</head>
+<body>
+
+<div class="container" id="landing">
+  <h1>🎭 TeamProv Virtual Experience</h1>
+  <p class="small-muted">Collaboratively build a ridiculous, unpredictable story — 5–8 players, timed rounds, and lots of laughs.</p>
+  <div id="landingError"></div>
+  <input id="playerName" placeholder="Enter your name" maxlength="24" aria-label="Enter your name" />
+  <div class="controls" style="margin-top:16px;">
+    <button class="btn-primary" onclick="createRoom()" aria-label="Create room">🚀 Create Room</button>
+    <button class="btn-success" onclick="showJoinPrompt()" aria-label="Join a room">🎪 Join Room</button>
+  </div>
+</div>
+
+<!-- LOBBY -->
+<div class="container hidden" id="lobby">
+  <h2>🎮 Game Lobby</h2>
+  <p>Room Code: <strong id="roomCodeDisplay" style="font-size:20px;color:var(--sunset-3)"></strong></p>
+  <div id="qrcode" role="img" aria-label="QR code to join"></div>
+  <p class="small-muted">Share this link to invite players:</p>
+  <input id="joinLink" class="copy-link" readonly onclick="copyLink()" aria-label="Join link (click to copy)"/>
+  <div id="lobbyError" style="margin-top:8px;"></div>
+  <h3 style="margin-top:18px">Players (<span id="playerCount">0</span>/8)</h3>
+  <div id="playersContainer" style="margin-top:8px;"></div>
+  <div style="margin-top:14px;">
+    <button id="startGameBtn" class="btn-primary" onclick="startGame()" disabled aria-label="Start game">Start Game (Need 5+ players)</button>
+  </div>
+</div>
+
+<!-- RULES & SELECT -->
+<div class="container hidden" id="rulesScreen">
+  <h2>Welcome to TeamProv! 🎉</h2>
+  <div style="text-align:left; max-width:820px; margin:12px auto; background:#fffaf6; border-radius:10px; padding:12px;">
+    <p><strong>Are you ready to have some serious fun?</strong></p>
+    <p>Select a character (e.g., grandma on a motorcycle) and a random word (e.g., volcano, pineapple) from the lists below, then click "I'm Ready."</p>
+    <p>The Game Owner will start the game by setting the first scene. A random story prompt will appear (e.g., "A mystery in space") — and Round 1 begins! The Game Owner starts with two sentences using their character and word. Each player then adds their part to the story in turn (about a minute each). React with emojis in the Teams chat as the story unfolds!</p>
+    <p>Once everyone has added to the story, get ready for Round 2 — The Twist! A surprise change will appear (e.g., "A time portal opens!"). Keep the story going while adapting to the new direction.</p>
+    <p>Then comes Round 3 — The Constraint & Grand Finale! A fun rule will appear (e.g., "No verbs allowed!"). Work together to wrap up the story in the funniest, most creative way possible.</p>
+    <p>✨ Tip: Be bold, be funny, and build on each other's ideas — teamwork makes the best stories!</p>
+  </div>
+
+  <div id="rulesError"></div>
+
+  <h3 style="margin-top:12px">Pick Your Character & Word</h3>
+  <div style="display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin-top:10px;">
+    <select id="characterSelect" aria-label="Select character"></select>
+    <select id="wordSelect" aria-label="Select word"></select>
+  </div>
+
+  <div style="margin-top:12px;">
+    <button class="btn-success" onclick="readyPlayer()" aria-label="I'm ready">✓ I'm Ready!</button>
+    <span id="readyStatus" style="margin-left:12px;"></span>
+  </div>
+</div>
+
+<!-- STORY -->
+<div class="container hidden" id="storyScreen">
+  <h2>📝 <span id="roundLabel">Round 1</span></h2>
+  <div class="round-box" id="scenarioBox">
+    <strong>Scenario:</strong> <span id="scenarioDisplay"></span>
+    <div style="float:right" class="timer" id="roundTimer" aria-live="polite"></div>
+  </div>
+
+  <div id="turnIndicator" style="margin-bottom:12px;"></div>
+  <div id="storyError"></div>
+
+  <div id="storyContainer" aria-live="polite" style="max-height:360px; overflow:auto; margin-bottom:12px;"></div>
+
+  <div id="inputArea" class="hidden" style="margin-top:8px;">
+    <textarea id="playerSentence" placeholder="Write your sentence(s) here..." aria-label="Write your sentences"></textarea>
+    <div style="margin-top:8px;">
+      <button class="btn-primary" onclick="submitSentence()" aria-label="Submit contribution">Submit My Contribution</button>
+    </div>
+    <div class="small-muted" style="margin-top:10px;">While you type, everyone sees your draft live in the "Story so far" area.</div>
+  </div>
+</div>
+
+<!-- REFLECTION -->
+<div class="container hidden" id="reflectionScreen">
+  <h2>🎉 Great team work! Here's your story...</h2>
+  <div id="finalStory" class="final-story" style="margin-top:12px;"></div>
+
+  <h3 style="margin-top:18px">💭 Reflection Questions</h3>
+  <ul id="reflectionPrompts" style="text-align:left; max-width:720px; margin:12px auto;"></ul>
+
+  <div style="margin-top:16px;">
+    <button class="btn-primary" onclick="playAgain()" aria-label="Play again">Play Again?</button>
+  </div>
+</div>
+
+<!-- transient modal -->
+<div id="popup" class="modal hidden" role="dialog" aria-live="assertive" aria-atomic="true"></div>
+
+<script>
+/* ---------------------------
+  Firebase config (replace if needed)
+---------------------------- */
+const firebaseConfig = {
+  apiKey: "AIzaSyC5bGE89TfGgYM3T9wGkQLNT6ASc2Um6oQ",
+  authDomain: "teamprov-game-5d835.firebaseapp.com",
+  databaseURL: "https://teamprov-game-5d835-default-rtdb.firebaseio.com",
+  projectId: "teamprov-game-5d835",
+  storageBucket: "teamprov-game-5d835.firebasestorage.app",
+  messagingSenderId: "334061342477",
+  appId: "1:334061342477:web:21ae9762a0aa51f388ea44"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+/* ---------------------------
+  Game state variables
+---------------------------- */
+let roomCode = '';
+let playerName = '';
+let playerId = '';
+let playerAvatar = '';
+let playerCharacter = '';
+let playerWord = '';
+let isHost = false;
+
+let currentRound = 1;
+let currentTurnIndex = 0;
+let roundDuration = 480; // 8 minutes in seconds
+let roundTimerInterval = null;
+let advancingRound = false; // Prevent race condition
+
+/* Core lists */
+const avatars = ['🦄','🐱','🐙','🦖','👽','🐸','🤖','🦊'];
+const characters = [
+  'Grandma on a motorcycle','Pirate dentist','Alien barista','Nervous superhero',
+  'Talking cat','Zookeeper','Chef that makes everything out of cheese','Toddler CEO',
+  'Taxi driver who drives a limo','Onion farmer','Giraffe veterinarian','Robot',
+  'Accountant','Blimp pilot','Plumber','Ghost of Elvis'
+];
+const words = ['Sandwich','Volcano','Glitter','Lost sock','Pickle','Umbrella','Secret potion','Pogo stick','Karaoke','Disco ball','Pineapple','Haunted microphone'];
+const scenarios = ['Haunted house','Elementary school science fair','Lost at the zoo','New York at Christmas','Renaissance fair','Airport during a snowstorm'];
+const twists = ['Someone turns into a chicken','Time portal opens up','Two characters switch bodies','A celebrity suddenly arrives'];
+const constraints = ['Speak only in questions','Speak only in one-syllable words','Repeat last word of every sentence','Sing your lines'];
+const reflections = [
+  "What part of the story surprised you the most?",
+  "How did it feel to build on someone else's idea?",
+  "What made it easier or harder to keep the story coherent?",
+  "How does this relate to teamwork and adaptability?"
+];
+
+/* Helper */
+function showElement(id){ document.getElementById(id).classList.remove('hidden'); }
+function hideElement(id){ document.getElementById(id).classList.add('hidden'); }
+function setText(id,txt){ const el=document.getElementById(id); if(el) el.textContent = txt; }
+function showError(id, msg){ const el=document.getElementById(id); if(el) el.innerHTML = `<div class="error">${msg}</div>`; setTimeout(()=>{ if(el) el.innerHTML=''; },5000); }
+function showSuccess(id,msg){ const el=document.getElementById(id); if(el) el.innerHTML = `<div class="success">${msg}</div>`; setTimeout(()=>{ if(el) el.innerHTML=''; },3000); }
+
+/* Generate short numeric room code */
+function generateRoomCode(){ return Math.floor(1000 + Math.random()*9000).toString(); }
+function genPlayerId(){ return 'p_' + Math.random().toString(36).substring(2,10); }
+
+/* ---------------------------
+  Create / Join rooms
+---------------------------- */
+function createRoom(){
+  const nameInput = document.getElementById('playerName');
+  playerName = (nameInput && nameInput.value.trim()) || '';
+  if(!playerName){ showError('landingError','Please enter your name'); return; }
+
+  roomCode = generateRoomCode();
+  playerId = genPlayerId();
+  playerAvatar = avatars[0];
+  isHost = true;
+
+  const roomRef = db.ref('rooms/' + roomCode);
+  const now = Date.now();
+  const initial = {
+    host: playerId,
+    state: 'lobby',
+    round: 1,
+    currentTurnIndex: 0,
+    scenario: '',
+    story: {},
+    drafts: {},
+    timeLeft: roundDuration,
+    players: {}
+  };
+  initial.players[playerId] = { id: playerId, name: playerName, avatar: playerAvatar, ready:false, character:null, word:null, joinedAt: now };
+
+  roomRef.set(initial)
+    .then(()=> {
+      showLobby();
+      history.replaceState(null, '', '?room=' + roomCode);
+    })
+    .catch(err => showError('landingError', 'Unable to create room: ' + err.message));
+}
+
+function showJoinPrompt(){
+  const p=document.getElementById('playerName');
+  playerName = (p && p.value.trim()) || '';
+  if(!playerName){ showError('landingError','Please enter your name before joining'); return; }
+  const code = prompt('Enter room code to join:');
+  if(code) joinRoom(code.trim());
+}
+
+function joinRoom(code){
+  if(!playerName){ showError('landingError','Please enter your name'); return; }
+  if(!code){ showError('landingError','No room code provided'); return; }
+  const roomRef = db.ref('rooms/' + code);
+  roomRef.get().then(snap=>{
+    if(!snap.exists()){ showError('landingError','Room not found'); return; }
+    const data = snap.val();
+    const players = data.players || {};
+    const count = Object.keys(players).length;
+    if(count >= avatars.length){ showError('landingError','Room is full (8 players max)'); return; }
+    roomCode = code;
+    playerId = genPlayerId();
+    playerAvatar = avatars[count];
+    isHost = (data.host === playerId) || false; // usually false for joiners
+
+    db.ref('rooms/' + roomCode + '/players/' + playerId).set({ id: playerId, name: playerName, avatar: playerAvatar, ready:false, character:null, word:null, joinedAt: Date.now() })
+      .then(()=> {
+        showLobby();
+        history.replaceState(null, '', '?room=' + roomCode);
+      })
+      .catch(err => showError('landingError', 'Unable to join: ' + err.message));
+  }).catch(err=> showError('landingError', 'Error: ' + err.message));
+}
+
+/* ---------------------------
+  Lobby UI & listeners
+---------------------------- */
+function showLobby(){
+  hideElement('landing');
+  showElement('lobby');
+  setText('roomCodeDisplay', roomCode);
+  const joinLink = window.location.origin + window.location.pathname + '?room=' + roomCode;
+  document.getElementById('joinLink').value = joinLink;
+
+  // QR
+  const qrDiv = document.getElementById('qrcode');
+  qrDiv.innerHTML = '';
+  new QRCode(qrDiv, { text: joinLink, width:200, height:200 });
+
+  // listen players
+  db.ref('rooms/' + roomCode + '/players').on('value', snap => {
+    const container = document.getElementById('playersContainer');
+    container.innerHTML = '';
+    let count = 0;
+    snap.forEach(child => {
+      count++;
+      const p = child.val();
+      container.innerHTML += `<div class="player-card" aria-label="${p.name}">
+        <div class="avatar">${p.avatar}</div>
+        <div style="font-weight:600">${escapeHtml(p.name)}</div>
+        <div class="small-muted">${p.ready ? 'Ready' : 'Waiting'}</div>
+      </div>`;
+    });
+    setText('playerCount', count);
+    // enable start if host & >= minPlayers
+    document.getElementById('startGameBtn').disabled = !(isHost && count >= 5);
+  });
+
+  // listen state changes
+  db.ref('rooms/' + roomCode + '/state').on('value', snap => {
+    const state = snap.val();
+    if(state === 'rules') showRules();
+    if(state === 'playing') showStoryRound();
+    if(state === 'reflection') showReflection();
+  });
+}
+
+/* copy link */
+function copyLink(){
+  const el = document.getElementById('joinLink');
+  el.select();
+  document.execCommand('copy');
+  showSuccess('lobbyError','Link copied to clipboard');
+}
+
+/* ---------------------------
+  Start / Rules / Ready
+---------------------------- */
+function startGame(){
+  if(!isHost) return;
+  // ensure min players
+  db.ref('rooms/' + roomCode + '/players').get().then(snap=>{
+    const c = snap.numChildren();
+    if(c < 5){ showError('lobbyError','Need at least 5 players to start'); return; }
+    // host sets scenario and moves to rules
+    const scenario = scenarios[Math.floor(Math.random()*scenarios.length)];
+    db.ref('rooms/' + roomCode).update({ state:'rules', scenario: scenario, round:1, currentTurnIndex:0, timeLeft: roundDuration });
+  });
+}
+
+function showRules(){
+  hideElement('lobby');
+  showElement('rulesScreen');
+
+  // fill selects
+  const charSelect = document.getElementById('characterSelect');
+  charSelect.innerHTML = '<option value="">-- Select Character --</option>' + characters.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  const wordSelect = document.getElementById('wordSelect');
+  wordSelect.innerHTML = '<option value="">-- Select Word --</option>' + words.map(w => `<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`).join('');
+
+  // observe players choices to disable taken ones and auto-start when all ready
+  db.ref('rooms/' + roomCode + '/players').on('value', snap => {
+    const usedChars = new Set();
+    const usedWords = new Set();
+    let readyCount = 0, total = 0;
+    snap.forEach(child => {
+      total++;
+      const p = child.val();
+      if(p.character) usedChars.add(p.character);
+      if(p.word) usedWords.add(p.word);
+      if(p.ready) readyCount++;
+    });
+
+    // disable options
+    Array.from(charSelect.options).forEach(opt => {
+      if(opt.value && usedChars.has(opt.value)) { opt.disabled = true; opt.text = opt.value + ' (taken)'; }
+    });
+    Array.from(wordSelect.options).forEach(opt => {
+      if(opt.value && usedWords.has(opt.value)) { opt.disabled = true; opt.text = opt.value + ' (taken)'; }
+    });
+
+    document.getElementById('readyStatus').innerHTML = `<div class="small-muted">${readyCount}/${total} players ready</div>`;
+
+    // if all players (who are in room) ready and >=5, host auto-advances to playing state after short delay
+    if(readyCount >= 5 && readyCount === total && isHost) {
+      setTimeout(()=>{
+        if(isHost){
+          // host sets scenario if not set, ensure timeLeft reset
+          const twist = null, constraint = null;
+          db.ref('rooms/' + roomCode).update({ state:'playing', round:1, currentTurnIndex:0, timeLeft: roundDuration, twist: twist, constraint: constraint });
+        }
+      }, 1500);
+    }
+  });
+}
+
+function readyPlayer(){
+  const cSel = document.getElementById('characterSelect').value;
+  const wSel = document.getElementById('wordSelect').value;
+  if(!cSel || !wSel) { showError('rulesError','Please choose both a character and a word'); return; }
+  playerCharacter = cSel; playerWord = wSel;
+  db.ref(`rooms/${roomCode}/players/${playerId}`).update({ ready:true, character: playerCharacter, word: playerWord })
+    .then(()=> showSuccess('rulesError','You are ready — waiting for others...'));
+  document.getElementById('characterSelect').disabled = true;
+  document.getElementById('wordSelect').disabled = true;
+}
+
+/* ---------------------------
+  Story rounds, live drafts, timer
+---------------------------- */
+
+/* show story screen and attach listeners */
+function showStoryRound(){
+  hideElement('rulesScreen');
+  showElement('storyScreen');
+
+  // listen to full room state
+  db.ref('rooms/' + roomCode).on('value', snap => {
+    const data = snap.val();
+    if(!data) return;
+    currentRound = data.round || 1;
+    currentTurnIndex = data.currentTurnIndex || 0;
+
+    // update round label
+    setText('roundLabel', currentRound === 1 ? 'Round 1' : currentRound === 2 ? 'Round 2: Twist!' : 'Round 3: Grand Finale');
+
+    // scenario top
+    let scenarioText = data.scenario || '';
+    if(currentRound === 2 && data.twist) scenarioText += ' — TWIST: ' + data.twist;
+    if(currentRound === 3 && data.constraint) scenarioText += ' — CONSTRAINT: ' + data.constraint;
+    setText('scenarioDisplay', scenarioText ? scenarioText : 'Scenario: TBD');
+
+    // show timer
+    const timeLeft = (typeof data.timeLeft === 'number') ? data.timeLeft : roundDuration;
+    showTimer(timeLeft);
+
+    // story entries
+    const storyContainer = document.getElementById('storyContainer');
+    storyContainer.innerHTML = '<h3 style="margin-top:0">Story so far:</h3>';
+    const story = data.story || {};
+    Object.values(story).sort((a,b)=>a.timestamp - b.timestamp).forEach(entry => {
+      storyContainer.innerHTML += `<div class="story-entry"><span class="avatar" style="font-size:20px">${entry.avatar}</span> <strong style="color:var(--sunset-3)">${escapeHtml(entry.playerName)}</strong>: ${escapeHtml(entry.text)}</div>`;
+    });
+
+    // live drafts
+    const drafts = data.drafts || {};
+    const draftEntries = [];
+    Object.keys(drafts).forEach(pid => {
+      if(drafts[pid] && drafts[pid].text && drafts[pid].text.trim() !== '') {
+        // find player name if available
+        const p = (data.players && data.players[pid]) || { name: 'Player', avatar: '💬' };
+        draftEntries.push({ name: p.name, avatar: p.avatar, text: drafts[pid].text });
+      }
+    });
+    if(draftEntries.length){
+      storyContainer.innerHTML += `<div class="story-live"><strong>Live typing:</strong></div>`;
+      draftEntries.forEach(d => {
+        storyContainer.innerHTML += `<div class="story-entry" style="background:#fff9f4;border-left-color:var(--sunset-1)"><span class="avatar" style="font-size:18px">${d.avatar}</span> <em>${escapeHtml(d.name)} is typing:</em> ${escapeHtml(d.text)}</div>`;
+      });
+    }
+
+    // players list to determine turn
+    const playersMap = data.players || {};
+    const playerList = Object.values(playersMap).sort((a,b)=>a.joinedAt - b.joinedAt);
+    const currentPlayer = playerList[currentTurnIndex];
+
+    // turn UI
+    const isMyTurn = currentPlayer && currentPlayer.id === playerId;
+    const turnIndicator = document.getElementById('turnIndicator');
+    if(isMyTurn){
+      turnIndicator.innerHTML = `<div style="font-weight:700;color:var(--sunset-3)">🎤 YOUR TURN — add your contribution now</div><div class="small-muted">Use your character: <strong>${escapeHtml(playerCharacter)}</strong> and word: <strong>${escapeHtml(playerWord)}</strong></div>`;
+      showElement('inputArea');
+    } else if(currentPlayer){
+      turnIndicator.innerHTML = `Waiting for <strong>${escapeHtml(currentPlayer.name)}</strong> ${currentPlayer.avatar}`;
+      hideElement('inputArea');
+    } else {
+      turnIndicator.innerHTML = 'Waiting...';
+      hideElement('inputArea');
+    }
+
+    // check round completion: if number of entries in story with this round >= number of players, advance (host)
+    const entriesThisRound = Object.values(story).filter(s => s.round === currentRound).length;
+    const totalPlayers = playerList.length;
+    if(entriesThisRound >= totalPlayers && isHost && !advancingRound) {
+      // advance to next round with popup
+      advancingRound = true;
+      setTimeout(() => advanceRound(), 1200);
+    }
+
+    // if state flagged reflection, show it
+    if(data.state === 'reflection') showReflection();
+  });
+
+  // attach typing listener on textarea
+  attachDraftHandler();
+}
+
+/* typing: publish drafts to db so others can see live typing (debounced) */
+let draftTimer = null;
+function attachDraftHandler(){
+  const ta = document.getElementById('playerSentence');
+  if(!ta) return;
+  ta.addEventListener('input', () => {
+    const text = ta.value;
+    // push immediately (lightweight) but throttle to avoid flooding
+    if(draftTimer) clearTimeout(draftTimer);
+    draftTimer = setTimeout(()=> {
+      db.ref(`rooms/${roomCode}/drafts/${playerId}`).set({ text: text || '', timestamp: Date.now() }).catch(()=>{});
+    }, 250);
+  });
+}
+
+/* submit: push story entry, clear draft, bump turn */
+function submitSentence(){
+  const ta = document.getElementById('playerSentence');
+  const text = ta && ta.value.trim();
+  if(!text){ showError('storyError','Please write something before submitting'); setTimeout(()=>{ showError('storyError',''); },2000); return; }
+
+  const entryRef = db.ref(`rooms/${roomCode}/story`).push();
+  entryRef.set({ playerId, playerName, avatar: playerAvatar, character: playerCharacter, word: playerWord, text, round: currentRound, timestamp: Date.now() })
+    .then(()=> {
+      // clear textarea and remove draft
+      if(ta) ta.value = '';
+      db.ref(`rooms/${roomCode}/drafts/${playerId}`).remove().catch(()=>{});
+      // advance turn index
+      db.ref(`rooms/${roomCode}/players`).get().then(snap=>{
+        const total = snap.numChildren();
+        const next = (currentTurnIndex + 1) % Math.max(total,1);
+        db.ref(`rooms/${roomCode}`).update({ currentTurnIndex: next });
+      });
+    }).catch(err => showError('storyError','Error submitting: ' + err.message));
+}
+
+/* ---------------------------
+  Timer logic: host updates timeLeft, clients read it
+---------------------------- */
+function startRoundTimer(){
+  // only host should run the authoritative timer writer
+  if(!isHost) return;
+  // stop any previous
+  if(roundTimerInterval) { clearInterval(roundTimerInterval); roundTimerInterval = null; }
+  // write initial timeLeft
+  db.ref(`rooms/${roomCode}`).update({ timeLeft: roundDuration });
+  roundTimerInterval = setInterval(()=> {
+    db.ref(`rooms/${roomCode}/timeLeft`).get().then(snap=>{
+      let t = snap.exists() ? snap.val() : null;
+      if(t === null || typeof t !== 'number') t = roundDuration;
+      if(t <= 0){
+        // time up: advance round (host)
+        clearInterval(roundTimerInterval);
+        roundTimerInterval = null;
+        if(!advancingRound){
+          advancingRound = true;
+          advanceRound(true); // timeExpired flag
+        }
+      } else {
+        // decrement
+        db.ref(`rooms/${roomCode}`).update({ timeLeft: t - 1 });
+      }
+    });
+  }, 1000);
+}
+
+/* show timer in UI for all clients */
+function showTimer(timeLeft){
+  // display mm:ss
+  const mins = Math.floor(timeLeft/60);
+  const secs = timeLeft % 60;
+  setText('roundTimer', `${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`);
+  // if host and no interval running, start authoritative writer
+  if(isHost && !roundTimerInterval) startRoundTimer();
+}
+
+/* advanceRound handles transitions and popups */
+function advanceRound(timeExpired=false){
+  // only host should initiate the flight to next round
+  if(!isHost) return;
+  // get current room snapshot to decide
+  db.ref(`rooms/${roomCode}`).get().then(snap=>{
+    if(!snap.exists()) return;
+    const data = snap.val();
+    let nextRound = (data.round || 1) + 1;
+    
+    // Clear drafts when advancing rounds
+    db.ref(`rooms/${roomCode}/drafts`).remove().catch(()=>{});
+    
+    if(nextRound === 2){
+      // popup Round 2: Twist
+      showPopup('Round 2: Twist!', 3000);
+      // choose twist
+      const twist = twists[Math.floor(Math.random()*twists.length)];
+      // set twist and reset turn index/timeLeft
+      db.ref(`rooms/${roomCode}`).update({ round:2, twist: twist, currentTurnIndex: 0, timeLeft: roundDuration }).then(() => {
+        advancingRound = false;
+      });
+    } else if(nextRound === 3){
+      showPopup('Grand Finale - Constraint!', 3000);
+      const constraint = constraints[Math.floor(Math.random()*constraints.length)];
+      db.ref(`rooms/${roomCode}`).update({ round:3, constraint: constraint, currentTurnIndex: 0, timeLeft: roundDuration }).then(() => {
+        advancingRound = false;
+      });
+    } else {
+      // finished all rounds: show final popup then set reflection state
+      showPopup("Great team work! Here's your story...", 3000);
+      setTimeout(()=> {
+        db.ref(`rooms/${roomCode}`).update({ state:'reflection' }).then(() => {
+          advancingRound = false;
+        });
+      }, 3100);
+    }
+  });
+}
+
+/* popup helper */
+function showPopup(message, ms=3000){
+  const p = document.getElementById('popup');
+  p.innerHTML = `<div style="font-size:18px; font-weight:700; color:var(--sunset-3)">${escapeHtml(message)}</div>`;
+  p.classList.remove('hidden');
+  setTimeout(()=> p.classList.add('hidden'), ms);
+}
+
+/* ---------------------------
+  Reflection / final story display
+---------------------------- */
+function showReflection(){
+  hideElement('storyScreen');
+  showElement('reflectionScreen');
+
+  db.ref(`rooms/${roomCode}/story`).get().then(snap => {
+    // combine into single paragraph (no contributor names)
+    const items = [];
+    snap.forEach(child => {
+      const s = child.val();
+      items.push(s.text.trim());
+    });
+    const paragraph = items.join(' ');
+    document.getElementById('finalStory').textContent = paragraph || '(No story was recorded.)';
+
+    // reflection prompts
+    document.getElementById('reflectionPrompts').innerHTML = reflections.map(r => `<li>${escapeHtml(r)}</li>`).join('');
+  });
+
+  // stop host timer if running
+  if(roundTimerInterval){ clearInterval(roundTimerInterval); roundTimerInterval = null; }
+}
+
+/* Play again -> reload page to allow create a new room or same room restart */
+function playAgain(){
+  location.href = window.location.pathname;
+}
+
+/* ---------------------------
+  Auto-join via URL on load (prefill room code)
+---------------------------- */
+window.addEventListener('load', ()=> {
+  const params = new URLSearchParams(window.location.search);
+  const r = params.get('room');
+  if(r){
+    // prompt to join quickly
+    setTimeout(()=> {
+      if(confirm('Join room ' + r + '?')) {
+        // ensure user typed a name, if not prompt for name
+        const nm = document.getElementById('playerName').value.trim();
+        if(!nm){
+          const ask = prompt('Enter your display name to join:');
+          if(!ask) return;
+          document.getElementById('playerName').value = ask;
+        }
+        playerName = document.getElementById('playerName').value.trim();
+        joinRoom(r);
+      }
+    }, 300);
+  }
+});
+
+/* ---------------------------
+  Utility functions
+---------------------------- */
+function escapeHtml(str){
+  if(!str && str !== '') return '';
+  return String(str).replace(/[&<>"'`=\/]/g, function(s) {
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','/':'&#x2F;','`':'&#x60;','=':'&#x3D;'})[s];
+  });
+}
+</script>
+</body>
+</html>
